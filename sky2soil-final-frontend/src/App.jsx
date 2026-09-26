@@ -155,6 +155,21 @@ export default function App() {
         <ActivePage appData={appData} />
       </AppShell>
       <FloatingVoiceAssistant appData={appData} />
+      {/* DEV ONLY — floating button to open chatbot tester. Remove before production. */}
+      {import.meta.env.DEV && (
+        <button
+          onClick={() => setActivePage(activePage === "test-chatbot" ? "dashboard" : "test-chatbot")}
+          style={{
+            position: "fixed", bottom: "80px", right: "16px", zIndex: 9999,
+            background: activePage === "test-chatbot" ? "#ef4444" : "#22c55e",
+            color: "#000", border: "none", borderRadius: "24px",
+            padding: "8px 14px", fontSize: "12px", fontWeight: "bold",
+            cursor: "pointer", boxShadow: "0 4px 12px rgba(0,0,0,0.4)"
+          }}
+        >
+          {activePage === "test-chatbot" ? "✕ Exit Test" : "🧪 Test Chatbot"}
+        </button>
+      )}
     </>
   );
 }
