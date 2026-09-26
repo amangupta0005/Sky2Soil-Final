@@ -24,13 +24,64 @@ function detectLang(text, defaultLang = "en") {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Fuzzy token overlap scorer
-// Returns 0.0–1.0: fraction of FAQ keywords found in user input
+// Levenshtein edit-distance  (handles typos & spelling variants)
+// e.g. "kaatna" ↔ "katna", "irigasion" ↔ "irrigation", "moysture" ↔ "moisture"
+// ─────────────────────────────────────────────────────────────────────────────
+function levenshtein(a, b) {
+  const m = a.length, n = b.length;
+  // Bail out early for large length differences — not a match anyway
+  if (Math.abs(m - n) > 4) return Math.max(m, n);
+  const prev = Array.from({ length: n + 1 }, (_, j) => j);
+  const curr = new Array(n + 1);
+  for (let i = 1; i <= m; i++) {
+    curr[0] = i;
+    for (let j = 1; j <= n; j++) {
+      curr[j] = a[i - 1] === b[j - 1]
+        ? prev[j - 1]
+        : 1 + Math.min(prev[j], curr[j - 1], prev[j - 1]);
+    }
+    prev.splice(0, prev.length, ...curr);
+  }
+  return prev[n];
+}
+
+/**
+ * Dynamic edit-distance threshold based on word length:
+ *   ≤3 chars  → exact match only (avoids false positives on short words)
+ *   4–5 chars → 1 edit allowed   (katna ↔ kaatna)
+ *   6–8 chars → 2 edits allowed  (irigat ↔ irrigat)
+ *   9+ chars  → 3 edits allowed  (irrigation ↔ irigasion)
+ */
+function editThreshold(len) {
+  if (len <= 3) return 0;
+  if (len <= 5) return 1;
+  if (len <= 8) return 2;
+  return 3;
+}
+
+/**
+ * Returns true if token and keyword are close enough to be considered a match.
+ * Checks: exact, substring containment, then edit-distance.
+ */
+function isFuzzyMatch(token, keyword) {
+  if (!token || !keyword) return false;
+  if (token === keyword) return true;
+  // Substring match (one contains the other)
+  if (token.includes(keyword) || keyword.includes(token)) return true;
+  // Edit-distance match — use the shorter word's length for threshold
+  const threshold = editThreshold(Math.min(token.length, keyword.length));
+  if (threshold === 0) return false;
+  return levenshtein(token, keyword) <= threshold;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Fuzzy token overlap scorer — now uses isFuzzyMatch instead of includes
+// Returns 0.0–1.0: fraction of keywords matched (fuzzy) in user tokens
 // ─────────────────────────────────────────────────────────────────────────────
 function scoreMatch(userTokens, keywords) {
   if (!keywords || keywords.length === 0) return 0;
   const hits = keywords.filter(k =>
-    userTokens.some(t => t.includes(k) || k.includes(t))
+    userTokens.some(t => isFuzzyMatch(t, k))
   );
   return hits.length / keywords.length;
 }
@@ -283,7 +334,7 @@ function handleYieldLow(sensor, prediction, lang) {
 function detectCropInText(tokens) {
   for (const [cropName, cropData] of Object.entries(CROPS)) {
     if (cropData.localNames.some(alias =>
-      tokens.some(t => t.includes(alias.toLowerCase()) || alias.toLowerCase().includes(t))
+      tokens.some(t => isFuzzyMatch(t, alias.toLowerCase()))
     )) {
       return cropName;
     }
@@ -291,18 +342,52 @@ function detectCropInText(tokens) {
   return null;
 }
 
+// Regex subtopic patterns — fast path for common spellings
 const CROP_SUBTOPIC_RX = {
-  season:    /\b(season|sow|sowing|plant|kab lagaen|kab bote|buwai|ಯಾವ ತಿಂಗಳು|bithanige)\b/i,
-  harvest:   /\b(harvest|kab katein|kitne din|kab taiyar|ಕಟಾವು|ಎಷ್ಟು ದಿನ)\b/i,
+  season:    /\b(season|sow|sowing|plant|kab lagaen|kab bote|buwai|bithanige)\b/i,
+  harvest:   /\b(harvest|kab katein|katna|kaatna|kitne din|kab taiyar|kataai|ripening|ಕಟಾವು|ಎಷ್ಟು ದಿನ)\b/i,
   water:     /\b(water need|kitna paani|how much water|water requirement|neerina|ಎಷ್ಟು ನೀರು)\b/i,
   problem:   /\b(yellow|wilt|wilting|spot|disease|pest|problem|murjha|pagala|ಹಳದಿ|ಬಾಡು|ರೋಗ|keede)\b/i
 };
 
-function handleCropQuery(cropName, text, lang) {
+// Fuzzy keyword arrays — fallback when regex misses due to spelling variants
+const CROP_SUBTOPIC_KEYWORDS = {
+  season:  ["season", "sow", "sowing", "plant", "planting", "kab lagaen", "kab bote", "buwai", "buvai", "ugana", "bithanige", "lagaana", "lagana"],
+  harvest: ["harvest", "katna", "kaatna", "katai", "kataai", "kab katein", "kab kaatein", "kitne din", "kab taiyar", "taiyar", "ready", "ripen", "ripening", "pakna", "ಕಟಾವು", "ಎಷ್ಟು ದಿನ"],
+  water:   ["water", "paani", "paini", "neeru", "neeri", "kitna paani", "water need", "water requirement", "neerina", "irrigation need", "eshtu neeru", "ಎಷ್ಟು ನೀರು"],
+  problem: ["yellow", "peela", "pila", "peeli", "wilt", "wilting", "murjhana", "murajna", "murjha", "spot", "spots", "spotting", "disease", "bimari", "bimaari", "pest", "keede", "kide", "samasya", "problem", "ಹಳದಿ", "ಬಾಡು", "ರೋಗ"]
+};
+
+/**
+ * Detects which subtopic the user is asking about for a crop.
+ * Runs regex first (O(1)), then falls back to fuzzy keyword scan.
+ */
+function detectSubtopic(text, tokens) {
+  // Fast path: regex
+  for (const [topic, rx] of Object.entries(CROP_SUBTOPIC_RX)) {
+    if (rx.test(text)) return topic;
+  }
+  // Fallback path: fuzzy keyword matching
+  let bestTopic = null;
+  let bestScore = 0;
+  for (const [topic, keywords] of Object.entries(CROP_SUBTOPIC_KEYWORDS)) {
+    const score = scoreMatch(tokens, keywords);
+    if (score > bestScore) {
+      bestScore = score;
+      bestTopic = topic;
+    }
+  }
+  // Only accept if at least one keyword matched
+  return bestScore > 0 ? bestTopic : null;
+}
+
+function handleCropQuery(cropName, text, lang, tokens) {
   const crop = CROPS[cropName];
   if (!crop) return null;
 
-  if (CROP_SUBTOPIC_RX.season.test(text)) {
+  const subtopic = detectSubtopic(text, tokens);
+
+  if (subtopic === "season") {
     const seasons = Object.entries(crop.season).map(([k, v]) => `${k}: ${v}`).join(", ");
     return {
       en: `${cropName} sowing season — ${seasons}.`,
@@ -310,24 +395,29 @@ function handleCropQuery(cropName, text, lang) {
       kn: `${cropName} ಬಿತ್ತನೆ ಕಾಲ — ${seasons}.`
     }[lang];
   }
-  if (CROP_SUBTOPIC_RX.harvest.test(text)) {
+  if (subtopic === "harvest") {
     return {
       en: `${cropName} is typically harvested ${crop.harvest} after sowing.`,
       hi: `${cropName} ki katai buwai ke ${crop.harvest} baad hoti hai.`,
       kn: `${cropName} ಬಿತ್ತಿದ ನಂತರ ${crop.harvest} ಕ್ಕೆ ಕಟಾವು ಮಾಡಬಹುದು.`
     }[lang];
   }
-  if (CROP_SUBTOPIC_RX.water.test(text)) {
+  if (subtopic === "water") {
     return {
       en: `${cropName} water requirement: ${crop.waterNeed}. Irrigation frequency: ${crop.irrigationFreq}.`,
       hi: `${cropName} ko paani: ${crop.waterNeed}. Sinchai: ${crop.irrigationFreq}.`,
       kn: `${cropName} ನೀರಿನ ಅವಶ್ಯಕತೆ: ${crop.waterNeed}. ನೀರಾವರಿ: ${crop.irrigationFreq}.`
     }[lang];
   }
-  if (CROP_SUBTOPIC_RX.problem.test(text)) {
-    const isYellow  = /\b(yellow|peela|haldi|ಹಳದಿ)\b/i.test(text);
-    const isWilting = /\b(wilt|murjha|droop|ಬಾಡು)\b/i.test(text);
-    const isSpot    = /\b(spot|dag|ಚುಕ್ಕೆ)\b/i.test(text);
+  if (subtopic === "problem") {
+    // Use isFuzzyMatch to detect which specific problem
+    const yellowWords = ["yellow", "peela", "pila", "peeli", "haldi", "ಹಳದಿ"];
+    const wiltWords   = ["wilt", "wilting", "murjha", "murjhana", "murajna", "droop", "ಬಾಡು"];
+    const spotWords   = ["spot", "spots", "spotting", "dag", "dhabb", "ಚುಕ್ಕೆ"];
+
+    const isYellow  = tokens.some(t => yellowWords.some(w => isFuzzyMatch(t, w)));
+    const isWilting = tokens.some(t => wiltWords.some(w => isFuzzyMatch(t, w)));
+    const isSpot    = tokens.some(t => spotWords.some(w => isFuzzyMatch(t, w)));
 
     const key = isYellow ? "yellowing" : isWilting ? "wilting" : isSpot ? "spotting" : "stunted";
     const advice = crop.problems[key] || crop.problems.yellowing;
@@ -421,7 +511,7 @@ export function processVoiceInput(text, appData, defaultLang = "en-US") {
   // ── Layer 3: Crop-specific Q&A ─────────────────────────────────────────────
   const detectedCrop = detectCropInText(tokens);
   if (detectedCrop) {
-    const cropAnswer = handleCropQuery(detectedCrop, text, lang);
+    const cropAnswer = handleCropQuery(detectedCrop, text, lang, tokens);
     if (cropAnswer) return cropAnswer;
   }
 
