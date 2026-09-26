@@ -9,7 +9,7 @@
 //
 // No external dependencies. Runs 100% offline after app load.
 
-import { CROPS, SENSOR_THRESHOLDS, FAQ } from "../data/agricultureKB";
+import { CROPS, SENSOR_THRESHOLDS, FAQ } from "./data/agricultureKB";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Language detection
