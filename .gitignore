@@ -1,3 +1,4 @@
 Ml_model/models/*.pkl
 sky2soil-final-frontend/node_modules/
 sky2soil-final-frontend/dist/
+*.log

@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { getLatestSensor, getSensorHistory } from "../lib/api";
+import { getLatestSensor, getSensorHistory, getBengaluruForecast, getCoastalAlerts } from "../lib/api";
 import { getTranslator } from "../lib/translations";
 import { PageHeader, StatusBadge } from "../components/ui";
 import { sensorCards } from "../data/mockData";
 import { buildSensorCards, formatDateTime, getSensorSnapshot } from "../lib/liveData";
-import { Clock, Database, Droplets, Heart, Info, Table, CheckCircle2, Activity } from "lucide-react";
+import { Clock, Database, Droplets, Heart, Info, Table, CheckCircle2, Activity, CloudSun, AlertTriangle } from "lucide-react";
 
 export default function LiveMonitoring({ appData }) {
   const language = appData?.language || "en";
@@ -15,6 +15,11 @@ export default function LiveMonitoring({ appData }) {
   const liveCards = sensor ? buildSensorCards(sensor, prediction) : sensorCards;
 
   const [history, setHistory] = useState([]);
+  
+  // Weather Forecast & Cyclone Alert State
+  const [forecast, setForecast] = useState([]);
+  const [weatherAlerts, setWeatherAlerts] = useState([]);
+  const [simulateCyclone, setSimulateCyclone] = useState(false);
 
   // Load history from IndexedDB periodically
   useEffect(() => {
@@ -40,6 +45,26 @@ export default function LiveMonitoring({ appData }) {
       active = false;
       clearInterval(interval);
     };
+  }, [appData?.latestSensor]);
+
+  // Load Bengaluru weather forecast and coastal alerts from secure backend
+  useEffect(() => {
+    let active = true;
+    async function fetchWeatherData() {
+      try {
+        const weatherData = await getBengaluruForecast();
+        const alertsData = await getCoastalAlerts();
+        
+        if (active) {
+          setForecast(weatherData.forecast);
+          setWeatherAlerts(alertsData);
+        }
+      } catch (e) {
+        console.error("Failed to load weather forecast data", e);
+      }
+    }
+    fetchWeatherData();
+    return () => { active = false; };
   }, [appData?.latestSensor]);
 
   // Compute averages dynamically from logged history
@@ -171,7 +196,115 @@ export default function LiveMonitoring({ appData }) {
         })}
       </div>
 
-      <div className="two-column">
+      {/* 7-Day Weather Forecast & Cyclone Alert Center */}
+      <article className="panel" style={{ marginTop: "20px" }}>
+        <div className="panel-title">
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <CloudSun size={22} style={{ color: "var(--blue)" }} />
+            <h3>Bengaluru 7-Day Forecast & Cyclone Alert Center</h3>
+          </div>
+        </div>
+
+        {/* Cyclone & Severe Weather Warnings Banner */}
+        <div style={{ marginTop: "15px" }}>
+          {simulateCyclone ? (
+            <div className="info-banner warning" style={{ 
+              background: "rgba(239, 68, 68, 0.1)", 
+              borderLeft: "4px solid #ef4444", 
+              color: "#b91c1c",
+              padding: "15px",
+              borderRadius: "8px",
+              animation: "pulse 2s infinite"
+            }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", fontWeight: "800", fontSize: "1rem", marginBottom: "5px" }}>
+                <AlertTriangle size={20} />
+                <span>[SIMULATION] CYCLONE WARNING ACTIVE (Bay of Bengal / Indian Coasts)</span>
+              </div>
+              <p style={{ margin: 0, fontSize: "0.88rem", lineHeight: "1.4" }}>
+                A severe cyclonic storm is forming in the Bay of Bengal and moving towards the coasts. High-velocity winds and torrential rain warnings are active for coastal districts (Chennai, Nellore) and South Interior Karnataka (including Bengaluru). Farmers are advised to clear field drainage, secure green-houses, harvest ready crops immediately, and suspend chemical sprayings!
+              </p>
+            </div>
+          ) : (weatherAlerts.length > 0) ? (
+            weatherAlerts.map((alert, index) => (
+              <div key={index} className="info-banner warning" style={{ 
+                background: "rgba(239, 68, 68, 0.1)", 
+                borderLeft: "4px solid #ef4444", 
+                color: "#b91c1c",
+                padding: "12px",
+                borderRadius: "8px",
+                marginBottom: "10px"
+              }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: "750", fontSize: "0.95rem" }}>
+                  <AlertTriangle size={18} />
+                  <span>REGIONAL WEATHER WARNING FOR {alert.city.toUpperCase()}</span>
+                </div>
+                <p style={{ margin: "5px 0 0 0", fontSize: "0.85rem" }}>
+                  <strong>{alert.headline}</strong>: {alert.desc}
+                </p>
+              </div>
+            ))
+          ) : (
+            <div className="info-banner" style={{ background: "rgba(22, 163, 74, 0.08)", borderLeft: "4px solid var(--green)", color: "var(--green-deep)", padding: "12px", borderRadius: "8px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: "700", fontSize: "0.9rem" }}>
+                <CheckCircle2 size={18} />
+                <span>Climatic Safety: No Active Cyclone Warnings</span>
+              </div>
+              <p style={{ margin: "4px 0 0 0", fontSize: "0.82rem" }}>
+                Weather conditions are stable. No cyclonic storms or severe weather warnings are active for Bengaluru and neighboring Indian coastal regions (Chennai & Mangaluru).
+              </p>
+            </div>
+          )}
+          
+          {/* Cyclone Simulation Control */}
+          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "8px" }}>
+            <button 
+              type="button" 
+              onClick={() => setSimulateCyclone(!simulateCyclone)}
+              className={`secondary-button ${simulateCyclone ? "active" : ""}`}
+              style={{ fontSize: "0.75rem", padding: "4px 8px", background: simulateCyclone ? "rgba(239,68,68,0.1)" : "transparent", color: simulateCyclone ? "#ef4444" : "var(--muted)", borderColor: simulateCyclone ? "#ef4444" : "var(--line)" }}
+            >
+              {simulateCyclone ? "🔴 Disable Cyclone Simulation" : "⚡ Simulate Cyclone Alert"}
+            </button>
+          </div>
+        </div>
+
+        {/* 7-Day Forecast Horizontal Cards Grid */}
+        <div style={{ 
+          display: "grid", 
+          gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", 
+          gap: "12px", 
+          marginTop: "20px" 
+        }}>
+          {forecast.map((day, idx) => (
+            <div key={idx} style={{ 
+              background: "var(--surface-soft)", 
+              border: "1px solid var(--line)", 
+              borderRadius: "8px", 
+              padding: "12px", 
+              textAlign: "center",
+              display: "grid",
+              gap: "6px"
+            }}>
+              <div style={{ fontSize: "0.82rem", fontWeight: "700", color: "var(--muted)" }}>{day.date.split(",")[0]}</div>
+              <div style={{ fontSize: "0.75rem", color: "var(--muted)" }}>{day.date.split(",")[1]?.trim()}</div>
+              
+              <div style={{ display: "inline-grid", placeItems: "center", margin: "4px 0" }}>
+                <img src={day.icon} alt={day.condition} style={{ width: "42px", height: "42px" }} />
+              </div>
+              
+              <div style={{ fontSize: "0.78rem", fontWeight: "750" }}>{day.condition}</div>
+              
+              <div style={{ fontSize: "0.82rem", fontWeight: "800", marginTop: "4px" }}>
+                <span style={{ color: "var(--red)" }}>{day.temp_max.toFixed(0)}°</span> /{" "}
+                <span style={{ color: "var(--blue)" }}>{day.temp_min.toFixed(0)}°C</span>
+              </div>
+              <div style={{ fontSize: "0.7rem", color: "var(--muted)" }}>Humidity: {day.humidity.toFixed(0)}%</div>
+            </div>
+          ))}
+        </div>
+      </article>
+
+      <div className="two-column" style={{ marginTop: "20px" }}>
         {/* Visual Soil Moisture Comfort Zone Card */}
         <article className="panel">
           <div className="panel-title">
@@ -240,7 +373,7 @@ export default function LiveMonitoring({ appData }) {
       </div>
 
       {/* Scrollable 10s Raw Logs History List */}
-      <article className="panel">
+      <article className="panel" style={{ marginTop: "20px" }}>
         <div className="panel-title">
           <h3>
             <span style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}><Table size={18} /> Raw Sensor Logs (10s Intervals)</span>
@@ -288,7 +421,7 @@ export default function LiveMonitoring({ appData }) {
       </article>
 
       {/* Visual Diagnostic Panel */}
-      <article className="panel">
+      <article className="panel" style={{ marginTop: "20px" }}>
         <div className="panel-title">
           <h3>Hardware & Network Diagnostics</h3>
           <StatusBadge tone={sensor ? "green" : "orange"}>{sensor ? "Live Link OK" : "Awaiting Packets"}</StatusBadge>

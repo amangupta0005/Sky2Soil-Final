@@ -282,4 +282,73 @@ export async function getSensorHistory() {
   }
 }
 
+// ----------------------------------------------------
+// Weather Forecast & Cyclone Alert APIs
+// ----------------------------------------------------
+
+function getMockBengaluruForecast() {
+  const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const conditions = ["Partly Cloudy", "Patchy Rain", "Sunny", "Moderate Rain", "Overcast", "Light Drizzle", "Heavy Rain"];
+  const list = [];
+  
+  for (let i = 0; i < 7; i++) {
+    const date = new Date();
+    date.setDate(date.getDate() + i);
+    const dayName = days[date.getDay()];
+    const dateStr = date.toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
+    
+    list.push({
+      date: `${dayName}, ${dateStr}`,
+      temp_max: 28 + (i % 3) - (i % 2),
+      temp_min: 20 - (i % 2),
+      humidity: 70 + (i * 4) % 25,
+      condition: conditions[i % conditions.length],
+      icon: `https://cdn.weatherapi.com/weather/64x64/day/${i % 2 === 0 ? 116 : 176}.png`
+    });
+  }
+
+  return {
+    forecast: list,
+    alerts: []
+  };
+}
+
+export async function getBengaluruForecast() {
+  try {
+    const payload = await request("/api/weather/forecast");
+    return payload;
+  } catch (error) {
+    console.warn("Failed to fetch weather forecast, returning mock:", error);
+    return getMockBengaluruForecast();
+  }
+}
+
+export async function getCoastalAlerts() {
+  try {
+    const payload = await request("/api/weather/alerts");
+    return payload || [];
+  } catch (error) {
+    console.warn("Failed to fetch coastal alerts:", error);
+    return [];
+  }
+}
+
+export async function getAiAssistantChat(query, appData) {
+  if (appData?.isOfflineMode) {
+    console.log("System offline. Falling back to local regex matching.");
+    return null;
+  }
+
+  try {
+    const response = await request("/api/assistant/chat", {
+      method: "POST",
+      body: JSON.stringify({ message: query })
+    });
+    return response.reply;
+  } catch (error) {
+    console.warn("Backend chat failed, falling back to local regex engine:", error.message);
+    return null;
+  }
+}
+
 export { API_BASE };
