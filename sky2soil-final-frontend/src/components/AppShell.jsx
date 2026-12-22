@@ -87,14 +87,19 @@ export default function AppShell({ activePage, setActivePage, appData, children 
 
           {/* Connection Status Badge */}
           {appData?.isOfflineMode ? (
+            <div className="weather-chip" style={{ background: "rgba(239, 68, 68, 0.15)", color: "#ef4444", borderColor: "rgba(239, 68, 68, 0.3)", display: "flex", alignItems: "center", gap: "6px" }}>
+              <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#ef4444", display: "inline-block" }}></span>
+              <strong>{t("offline_mode")}</strong>
+            </div>
+          ) : !liveSensor ? (
             <div className="weather-chip" style={{ background: "rgba(249, 115, 22, 0.15)", color: "#f97316", borderColor: "rgba(249, 115, 22, 0.3)", display: "flex", alignItems: "center", gap: "6px" }}>
               <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#f97316", display: "inline-block" }}></span>
-              <strong>{t("offline_mode")}</strong>
+              <strong>Awaiting ESP32 (Demo)</strong>
             </div>
           ) : (
             <div className="weather-chip" style={{ background: "rgba(34, 197, 94, 0.15)", color: "#22c55e", borderColor: "rgba(34, 197, 94, 0.3)", display: "flex", alignItems: "center", gap: "6px" }}>
               <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#22c55e", display: "inline-block" }}></span>
-              <strong>{t("online_mode")}</strong>
+              <strong>{t("online_mode")} (Active)</strong>
             </div>
           )}
 

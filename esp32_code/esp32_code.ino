@@ -1,7 +1,8 @@
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <DHT.h>
-#include <LiquidCrystal.h>
+#include <Wire.h>
+#include <LiquidCrystal_I2C.h>
 #include <WebServer.h>
 
 // Include modular helper headers
@@ -25,7 +26,7 @@ const char *serverURL = "http://192.168.137.1:5000/api/sensor";
 // LCD Configuration
 // RS, E, D4, D5, D6, D7
 //======================
-LiquidCrystal lcd(14, 27, 26, 25, 33, 32);
+LiquidCrystal_I2C lcd(0x27, 16, 2);
 
 //======================
 // DHT22 Configuration
@@ -76,7 +77,8 @@ int globalRainRaw = 4095;
 //======================
 
 // Serves the latest real-time sensor measurements
-void handleGetSensor() {
+void handleGetSensor()
+{
   float temp = sensorReader.getTemperature();
   float hum = sensorReader.getHumidity();
   int soilRaw = sensorReader.getSoilRaw();
@@ -84,7 +86,7 @@ void handleGetSensor() {
   int rainRaw = sensorReader.getRainRaw();
   String rainStatus = sensorReader.getRainStatus(rainRaw);
   float ldrRaw = sensorReader.getLdrValue();
-  
+
   int lightPercent = map((int)ldrRaw, 0, 4095, 0, 100);
   lightPercent = constrain(lightPercent, 0, 100);
   String lightStatus = sensorReader.getLightStatus(lightPercent);
@@ -107,14 +109,16 @@ void handleGetSensor() {
 }
 
 // Serves the last 7 days of hourly average records stored in SPIFFS
-void handleGetHistory() {
+void handleGetHistory()
+{
   String json = storage.getRawHistoryJson();
   server.sendHeader("Access-Control-Allow-Origin", "*");
   server.send(200, "application/json", json);
 }
 
 // Computes and serves the 7-day average values used for predictions
-void handleGetAverages() {
+void handleGetAverages()
+{
   float avgT, avgH, avgS, avgL;
   PredictionData::calculate7DayAverages(storage, avgT, avgH, avgS, avgL);
 
@@ -130,7 +134,8 @@ void handleGetAverages() {
 }
 
 // Handles pre-flight CORS precheck requests from browsers
-void handleOptions() {
+void handleOptions()
+{
   server.sendHeader("Access-Control-Allow-Origin", "*");
   server.sendHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
   server.sendHeader("Access-Control-Allow-Headers", "Content-Type");
@@ -140,13 +145,16 @@ void handleOptions() {
 //======================
 // Non-blocking LCD Display
 //======================
-void updateLCDNonBlocking() {
-  if (millis() - lastLcdSwitch >= 3000) { // Toggle display every 3 seconds (increased from 2s)
+void updateLCDNonBlocking()
+{
+  if (millis() - lastLcdSwitch >= 3000)
+  { // Toggle display every 3 seconds (increased from 2s)
     lastLcdSwitch = millis();
     lcdScreen = (lcdScreen + 1) % 2;
     lcd.clear();
-    
-    if (lcdScreen == 0) {
+
+    if (lcdScreen == 0)
+    {
       // First Screen: Temp, Humid, Soil, Light
       lcd.setCursor(0, 0);
       lcd.print("T:");
@@ -168,7 +176,9 @@ void updateLCDNonBlocking() {
       lcd.print("L:");
       lcd.print((int)globalLightPercent);
       lcd.print("%");
-    } else {
+    }
+    else
+    {
       // Second Screen: Rain status & WiFi connection status (No raw rain displayed)
       lcd.setCursor(0, 0);
       lcd.print("Rain: ");
@@ -176,9 +186,12 @@ void updateLCDNonBlocking() {
 
       lcd.setCursor(0, 1);
       lcd.print("WiFi: ");
-      if (WiFi.status() == WL_CONNECTED) {
+      if (WiFi.status() == WL_CONNECTED)
+      {
         lcd.print("Connected");
-      } else {
+      }
+      else
+      {
         lcd.print("Offline (AP)");
       }
     }
@@ -188,9 +201,12 @@ void updateLCDNonBlocking() {
 //======================
 // Non-blocking background WiFi Reconnect
 //======================
-void handleWifiReconnection() {
-  if (WiFi.status() != WL_CONNECTED) {
-    if (millis() - lastWifiRetry >= wifiRetryInterval) {
+void handleWifiReconnection()
+{
+  if (WiFi.status() != WL_CONNECTED)
+  {
+    if (millis() - lastWifiRetry >= wifiRetryInterval)
+    {
       lastWifiRetry = millis();
       Serial.println("WiFi disconnected! Retrying background connection...");
       WiFi.disconnect();
@@ -202,11 +218,14 @@ void handleWifiReconnection() {
 //======================
 // Arduino Setup
 //======================
-void setup() {
+void setup()
+{
   Serial.begin(115200);
 
   // 1. Initialize LCD immediately to display status
-  lcd.begin(16, 2);
+  Wire.begin(21, 22);
+  lcd.init();
+  lcd.backlight();
   lcd.clear();
   lcd.print("Sky2Soil");
   lcd.setCursor(0, 1);
@@ -230,7 +249,7 @@ void setup() {
   lcd.clear();
   lcd.print("WiFi Config...");
   WiFi.mode(WIFI_AP_STA);
-  
+
   // Set up Access Point (local IP: 192.168.4.1)
   WiFi.softAP("Sky2Soil_AP", "12345678");
   Serial.println("Access Point Started. SSID: Sky2Soil_AP");
@@ -238,7 +257,7 @@ void setup() {
   // Begin connecting to hotspot asynchronously
   WiFi.begin(ssid, password);
   Serial.println("Wi-Fi init requested. Proceeding to main loop non-blockingly.");
-  
+
   // Boot straight into main loop to prevent LCD startup delays
   lcd.clear();
   lcd.print("System Active");
@@ -250,7 +269,7 @@ void setup() {
   server.on("/sensor", HTTP_GET, handleGetSensor);
   server.on("/sensor/history", HTTP_GET, handleGetHistory);
   server.on("/sensor/averages", HTTP_GET, handleGetAverages);
-  
+
   // CORS handles options pre-flights
   server.on("/sensor", HTTP_OPTIONS, handleOptions);
   server.on("/sensor/history", HTTP_OPTIONS, handleOptions);
@@ -263,7 +282,8 @@ void setup() {
 //======================
 // Arduino Main Loop
 //======================
-void loop() {
+void loop()
+{
   // Handle client requests on the WebServer instantly (non-blocking)
   server.handleClient();
 
@@ -274,7 +294,8 @@ void loop() {
   handleWifiReconnection();
 
   // Every 1 second: read sensors, update globals, and post online
-  if (millis() - lastSensorRead >= readInterval) {
+  if (millis() - lastSensorRead >= readInterval)
+  {
     lastSensorRead = millis();
 
     // 1. Read Sensor Values
@@ -300,7 +321,8 @@ void loop() {
     globalRainRaw = rainRaw;
 
     // 2. POST live data to backend immediately if connected (Online Mode)
-    if (WiFi.status() == WL_CONNECTED) {
+    if (WiFi.status() == WL_CONNECTED)
+    {
       HTTPClient http;
       http.begin(serverURL);
       http.addHeader("Content-Type", "application/json");
@@ -318,26 +340,32 @@ void loop() {
       json += "}";
 
       int httpCode = http.POST(json);
-      if (httpCode > 0) {
+      if (httpCode > 0)
+      {
         String response = http.getString();
         Serial.printf("Live 1s POST Success. HTTP Code: %d. Response: %s\n", httpCode, response.c_str());
-      } else {
+      }
+      else
+      {
         Serial.printf("Live 1s POST Failed. Error: %s\n", http.errorToString(httpCode).c_str());
       }
       http.end();
     }
 
     // 3. Add to RAM buffer only on the 10-second interval
-    if (millis() - lastRamBufferAdd >= ramBufferInterval) {
+    if (millis() - lastRamBufferAdd >= ramBufferInterval)
+    {
       lastRamBufferAdd = millis();
 
-      if (ramBuf.addReading(temperature, humidity, soilPercent, ldrVal)) {
+      if (ramBuf.addReading(temperature, humidity, soilPercent, ldrVal))
+      {
         Serial.print("Data added to RAM Buffer (10s sample). Total readings: ");
         Serial.println(ramBuf.getCount());
       }
 
       // 4. Check for Hourly Aggregation
-      if (ramBuf.isFull()) {
+      if (ramBuf.isFull())
+      {
         float avgTemp = ramBuf.getAverageTemp();
         float avgHum = ramBuf.getAverageHum();
         float avgSoil = ramBuf.getAverageSoil();

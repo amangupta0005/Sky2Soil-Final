@@ -79,10 +79,7 @@ export default function Simulator({ appData }) {
     return Math.max(48, Math.min(98, Math.round(score)));
   }, [values, yieldVal]);
 
-  // Simulated water requirement calculation
-  const waterRequirement = useMemo(() => {
-    return Math.max(200, Math.round(1200 - values.soil_moisture_percent * 9.5 + Math.max(0, values.temperature_c - 30) * 35));
-  }, [values]);
+
 
   return (
     <section className="page simulator-page">
